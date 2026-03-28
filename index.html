@@ -1,0 +1,1128 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Nurse Call System - Enterprise</title>
+    
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'], mono: ['ui-monospace', 'SFMono-Regular'] },
+                    colors: {
+                        brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 800: '#1e40af', 900: '#1e3a8a', 950: '#172554' },
+                        dark: { 800: '#1e293b', 900: '#0f172a', 950: '#020617' }
+                    },
+                    animation: {
+                        'pulse-fast': 'pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'marquee': 'marquee 25s linear infinite',
+                    },
+                    keyframes: {
+                        marquee: { '0%': { transform: 'translateX(100%)' }, '100%': { transform: 'translateX(-100%)' } }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Libraries -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; }
+        .custom-scrollbar::-webkit-scrollbar { height: 6px; width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        .glass-panel { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.5); }
+        .glass-dark { background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.1); }
+
+        @keyframes ring { 0% { transform: rotate(0); } 5% { transform: rotate(15deg); } 10% { transform: rotate(-15deg); } 15% { transform: rotate(10deg); } 20% { transform: rotate(-10deg); } 25% { transform: rotate(0); } 100% { transform: rotate(0); } }
+        .animate-ring { animation: ring 1.2s ease-in-out infinite; }
+        
+        .neon-shadow-red { box-shadow: 0 0 30px rgba(239, 68, 68, 0.6), inset 0 0 20px rgba(239, 68, 68, 0.2); }
+        .neon-shadow-blue { box-shadow: 0 0 30px rgba(59, 130, 246, 0.6), inset 0 0 20px rgba(59, 130, 246, 0.2); }
+    </style>
+</head>
+<body class="text-slate-800 antialiased overflow-hidden">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useCallback, useRef, useMemo } = React;
+
+        // --- ICONS ---
+        const Icon = ({ name, className, title }) => {
+            const spanRef = useRef(null);
+            useEffect(() => {
+                if (spanRef.current) {
+                    spanRef.current.innerHTML = `<i data-lucide="${name}" class="${className || ''}"></i>`;
+                    window.lucide.createIcons({ root: spanRef.current });
+                }
+            }, [name, className]);
+            return <span ref={spanRef} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} title={title}></span>;
+        };
+
+        // --- CONFIG & CONSTANTS ---
+        const CALL_TYPES = ['Bed', 'Code Blue', 'Toilet Emergency', 'Emergency Call', 'Staff Assist', 'Infusion Alarm', 'Presence'];
+
+        const getCallTypeConfig = (type) => {
+            switch (type) {
+                case 'Bed': return { icon: 'bed', bg: 'bg-emerald-500', text: 'text-white', border: 'border-emerald-400', shadow: 'shadow-emerald-500/50' };
+                case 'Code Blue': return { icon: 'heart-pulse', bg: 'bg-blue-600', text: 'text-white', border: 'border-blue-400', shadow: 'neon-shadow-blue' };
+                case 'Staff Assist': return { icon: 'users', bg: 'bg-purple-600', text: 'text-white', border: 'border-purple-400', shadow: 'shadow-purple-500/50' };
+                case 'Toilet Emergency': return { icon: 'alert-triangle', bg: 'bg-orange-500', text: 'text-white', border: 'border-orange-400', shadow: 'shadow-orange-500/50' };
+                case 'Emergency Call': return { icon: 'siren', bg: 'bg-red-600', text: 'text-white', border: 'border-red-500', shadow: 'neon-shadow-red' };
+                case 'Infusion Alarm': return { icon: 'droplet', bg: 'bg-cyan-500', text: 'text-white', border: 'border-cyan-400', shadow: 'shadow-cyan-500/50' };
+                case 'Presence': return { icon: 'user-check', bg: 'bg-amber-300', text: 'text-amber-900', border: 'border-amber-400', shadow: 'shadow-amber-300/50' };
+                default: return { icon: 'bell', bg: 'bg-slate-600', text: 'text-white', border: 'border-slate-400', shadow: 'shadow-slate-500/50' };
+            }
+        };
+
+        const initialRooms = [
+            { id: '101', channel: 1, modbusId: 1, name: 'Kamar 101', callType: 'Bed', status: 'idle', lastCall: null, customAudio: null },
+            { id: '102', channel: 2, modbusId: 2, name: 'Kamar 102', callType: 'Toilet Emergency', status: 'idle', lastCall: null, customAudio: null },
+            { id: '201', channel: 3, modbusId: 3, name: 'VIP 201', callType: 'Code Blue', status: 'idle', lastCall: null, customAudio: null },
+            { id: 'ICU-1', channel: 4, modbusId: 4, name: 'Bed ICU 1', callType: 'Emergency Call', status: 'idle', lastCall: null, customAudio: null },
+        ];
+
+        // --- HOOK: PERSISTENT STORAGE (IndexedDB) ---
+        function usePersistentState(key, initialValue) {
+            const [state, setState] = useState(initialValue);
+            const [isLoaded, setIsLoaded] = useState(false);
+
+            useEffect(() => {
+                window.localforage.getItem(key).then(value => {
+                    if (value !== null) setState(value);
+                    else {
+                        const oldVal = window.localStorage.getItem(key);
+                        if (oldVal) {
+                            try { const parsed = JSON.parse(oldVal); setState(parsed); window.localforage.setItem(key, parsed); } catch(e) {}
+                        }
+                    }
+                    setIsLoaded(true);
+                }).catch(err => { console.error(err); setIsLoaded(true); });
+            }, [key]);
+
+            const setPersistentValue = useCallback((newValue) => {
+                setState(prevState => {
+                    const evaluatedValue = typeof newValue === 'function' ? newValue(prevState) : newValue;
+                    window.localforage.setItem(key, evaluatedValue);
+                    return evaluatedValue;
+                });
+            }, [key]);
+
+            return [state, setPersistentValue, isLoaded];
+        }
+
+        // --- COMPONENT: CHART.JS WRAPPER ---
+        const LogChart = ({ logs }) => {
+            const canvasRef = useRef(null);
+            const chartInstance = useRef(null);
+
+            useEffect(() => {
+                if (!canvasRef.current) return;
+                
+                // Mengelompokkan log 7 hari terakhir
+                const last7Days = [...Array(7)].map((_, i) => {
+                    const d = new Date(); d.setDate(d.getDate() - (6 - i));
+                    return d.toLocaleDateString('id-ID');
+                });
+                
+                const dataCounts = last7Days.map(dateStr => logs.filter(log => log.type !== 'Sistem' && new Date(log.rawStartTime).toLocaleDateString('id-ID') === dateStr).length);
+
+                if (chartInstance.current) chartInstance.current.destroy();
+                
+                const ctx = canvasRef.current.getContext('2d');
+                chartInstance.current = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: last7Days,
+                        datasets: [{
+                            label: 'Jumlah Panggilan Per Hari',
+                            data: dataCounts,
+                            borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.2)',
+                            borderWidth: 3, pointBackgroundColor: '#2563eb', pointRadius: 5, fill: true, tension: 0.4
+                        }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+                });
+
+                return () => { if (chartInstance.current) chartInstance.current.destroy(); };
+            }, [logs]);
+
+            return <div className="w-full h-64"><canvas ref={canvasRef}></canvas></div>;
+        };
+
+        // --- MAIN APP COMPONENT ---
+        function App() {
+            // States
+            const [rooms, setRooms, roomsLoaded] = usePersistentState('nc_ent_rooms', initialRooms);
+            const [logs, setLogs, logsLoaded] = usePersistentState('nc_ent_logs', []);
+            const [activeTab, setActiveTab] = useState('dashboard');
+            const [currentTime, setCurrentTime] = useState(new Date());
+            
+            // Auto Hide Display Controls State
+            const [displayControlsVisible, setDisplayControlsVisible] = useState(true);
+            const displayControlsTimeoutRef = useRef(null);
+
+            // Proxy & Modbus Settings
+            const [proxyUrl, setProxyUrl] = usePersistentState('nc_ent_proxyUrl', 'http://localhost:3001/api/modbus');
+            const [modbusConfig, setModbusConfig] = usePersistentState('nc_ent_modbusConfig', { ip: '192.168.1.220', port: 502, slaveId: 1, funcCode: 1, delay: 1000 });
+            const [modbusStatus, setModbusStatus] = useState('disconnected'); // 'connected', 'error', 'disconnected'
+            const [isCheckingConnection, setIsCheckingConnection] = useState(false);
+            const [connectionStatus, setConnectionStatus] = useState(null);
+            const [isCheckingModbus, setIsCheckingModbus] = useState(false);
+
+            // System Preferences
+            const [sysPrefs, setSysPrefs] = usePersistentState('nc_ent_sysPrefs', {
+                audioEnabled: false, alarmVolume: 0.5, alarmDuration: 0.5,
+                pushNotifications: false,
+                displayTitle: 'SMART NURSE CALL SYSTEM', displayLogo: null, 
+                displayBg: null, displayBgType: 'image',
+                bgBrightnessDay: 100, bgBrightnessNight: 40,
+                displayZoom: 1.0,
+                showClock: true, showChannel: true, showSimulator: true, marqueeText: 'Selamat Datang di Sistem Nurse Call Terpadu. Standby untuk Menerima Panggilan.',
+                showStandbyMessage: true 
+            });
+
+            // Form States
+            const [roomForm, setRoomForm] = useState({ id: null, channel: '', modbusId: '', name: '', callType: CALL_TYPES[0], customAudio: null });
+            const [logFilter, setLogFilter] = useState({ type: 'All', date: '' });
+            
+            const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
+            const [editingRoomId, setEditingRoomId] = useState(null);
+            const [editFormData, setEditFormData] = useState({ name: '', callType: CALL_TYPES[0], modbusId: '', customAudio: null });
+            
+            const audioRef = useRef(null);
+            const prevRoomsRef = useRef(initialRooms);
+
+            // Calculated Stats
+            const activeCalls = rooms.filter(r => r.status === 'calling');
+            const handledCalls = rooms.filter(r => r.status === 'handling');
+            const idleCalls = rooms.filter(r => r.status === 'idle');
+            
+            // Background Day/Night Logic
+            const isNightMode = currentTime.getHours() >= 18 || currentTime.getHours() < 6;
+            const currentDisplayBg = sysPrefs.displayBg;
+            const currentDisplayBgType = sysPrefs.displayBgType;
+            const currentBrightness = isNightMode ? (sysPrefs.bgBrightnessNight ?? 40) : (sysPrefs.bgBrightnessDay ?? 100);
+
+            // Calculate Avg Response Time (from logs)
+            const avgResponseTime = useMemo(() => {
+                const validLogs = logs.filter(l => l.rawEndTime && l.rawStartTime && l.type !== 'Sistem');
+                if(!validLogs.length) return "0s";
+                const totalMilli = validLogs.reduce((acc, l) => acc + (l.rawEndTime - l.rawStartTime), 0);
+                const avgSec = Math.floor((totalMilli / validLogs.length) / 1000);
+                if (avgSec < 60) return `${avgSec}s`;
+                return `${Math.floor(avgSec/60)}m ${avgSec%60}s`;
+            }, [logs]);
+
+            // ============================================================================
+            // EFFECTS & TIMERS
+            // ============================================================================
+            useEffect(() => { const timer = setInterval(() => setCurrentTime(new Date()), 1000); return () => clearInterval(timer); }, []);
+
+            // Handle Display Controls Auto-Hide
+            const handleDisplayInteraction = useCallback(() => {
+                setDisplayControlsVisible(true);
+                if (displayControlsTimeoutRef.current) {
+                    clearTimeout(displayControlsTimeoutRef.current);
+                }
+                displayControlsTimeoutRef.current = setTimeout(() => {
+                    setDisplayControlsVisible(false);
+                }, 3000);
+            }, []);
+
+            useEffect(() => {
+                if (activeTab === 'display') {
+                    handleDisplayInteraction(); // Trigger initial visibility
+                } else {
+                    if (displayControlsTimeoutRef.current) {
+                        clearTimeout(displayControlsTimeoutRef.current);
+                    }
+                }
+                return () => {
+                    if (displayControlsTimeoutRef.current) clearTimeout(displayControlsTimeoutRef.current);
+                };
+            }, [activeTab, handleDisplayInteraction]);
+
+            // Request Browser Notification Permission
+            useEffect(() => {
+                if (sysPrefs.pushNotifications && 'Notification' in window && Notification.permission !== 'granted' && Notification.permission !== 'denied') {
+                    Notification.requestPermission();
+                }
+            }, [sysPrefs.pushNotifications]);
+
+            const triggerPushNotification = (room) => {
+                if (sysPrefs.pushNotifications && 'Notification' in window && Notification.permission === 'granted') {
+                    const config = getCallTypeConfig(room.callType);
+                    new Notification(`🚨 Darurat: ${room.name}`, {
+                        body: `Panggilan: ${room.callType}\nSegera berikan respon!`,
+                        icon: 'https://cdn-icons-png.flaticon.com/512/833/833472.png'
+                    });
+                }
+            };
+
+            // Audio Player & Logger Logic
+            useEffect(() => {
+                if (!roomsLoaded) return;
+                
+                // Logging & Push Notification Detection
+                rooms.forEach(room => {
+                    const prevRoom = prevRoomsRef.current.find(r => r.id === room.id);
+                    if (prevRoom) {
+                        if (prevRoom.status !== 'calling' && room.status === 'calling') {
+                            startLog(room.name, room.callType);
+                            triggerPushNotification(room);
+                        }
+                        else if (prevRoom.status === 'calling' && room.status === 'handling') updateLogStatus(room.name, 'Ditangani');
+                        else if (prevRoom.status !== 'idle' && room.status === 'idle') updateLogStatus(room.name, 'Selesai');
+                    }
+                });
+                prevRoomsRef.current = rooms;
+
+                // Audio Logic
+                let alarmInterval;
+                if (activeCalls.length > 0 && sysPrefs.audioEnabled) {
+                    const customAudioSrc = activeCalls.find(r => r.customAudio)?.customAudio;
+                    if (customAudioSrc) {
+                        if (!audioRef.current || audioRef.current.src !== customAudioSrc) {
+                            if (audioRef.current) audioRef.current.pause();
+                            audioRef.current = new Audio(customAudioSrc); audioRef.current.loop = true;
+                        }
+                        audioRef.current.volume = sysPrefs.alarmVolume;
+                        audioRef.current.play().catch(e => console.error("Audio block:", e));
+                    } else {
+                        if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+                        playBeep(); alarmInterval = setInterval(playBeep, 1200);
+                    }
+                } else {
+                    if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
+                }
+                return () => { if (alarmInterval) clearInterval(alarmInterval); };
+            }, [rooms, sysPrefs.audioEnabled, sysPrefs.alarmVolume, roomsLoaded]);
+
+            const playBeep = useCallback(() => {
+                if (!sysPrefs.audioEnabled) return;
+                try {
+                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    const osc = ctx.createOscillator(); const gain = ctx.createGain();
+                    osc.connect(gain); gain.connect(ctx.destination);
+                    osc.type = 'triangle'; osc.frequency.setValueAtTime(750, ctx.currentTime);
+                    gain.gain.setValueAtTime(sysPrefs.alarmVolume, ctx.currentTime);
+                    osc.start(); osc.stop(ctx.currentTime + sysPrefs.alarmDuration);
+                } catch (e) {}
+            }, [sysPrefs.audioEnabled, sysPrefs.alarmVolume, sysPrefs.alarmDuration]);
+
+            // ============================================================================
+            // MODBUS INTEGRATION
+            // ============================================================================
+            const fetchESP32Status = useCallback(async () => {
+                if (!modbusConfig.ip || !proxyUrl) return;
+                try {
+                    const response = await fetch(proxyUrl, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ip: modbusConfig.ip, port: Number(modbusConfig.port), slaveId: Number(modbusConfig.slaveId), functionCode: String(modbusConfig.funcCode), address: 0, quantity: 125 })
+                    });
+                    const result = await response.json();
+                    if (result.success) {
+                        if(modbusStatus !== 'connected') setModbusStatus('connected');
+                        setRooms(prev => prev.map(room => {
+                            const coilVal = result.data[Number(room.modbusId) - 1];
+                            const isTriggered = coilVal === true || coilVal === 1;
+                            let newStatus = room.status;
+                            if (isTriggered && room.status === 'idle') newStatus = 'calling';
+                            else if (!isTriggered && room.status !== 'idle') newStatus = 'idle'; // auto reset if coil drops
+                            return { ...room, status: newStatus, lastCall: (newStatus === 'calling' && room.status === 'idle') ? new Date() : room.lastCall };
+                        }));
+                    } else throw new Error(result.error);
+                } catch (err) {
+                    if(modbusStatus !== 'error') setModbusStatus('error');
+                }
+            }, [modbusConfig, proxyUrl, modbusStatus, setRooms]);
+
+            useEffect(() => {
+                const timer = setInterval(fetchESP32Status, modbusConfig.delay);
+                return () => clearInterval(timer);
+            }, [fetchESP32Status, modbusConfig.delay]);
+
+            const writeModbusCoil = async (modbusId, booleanValue) => {
+                try {
+                    await fetch(proxyUrl.replace('/api/modbus', '/api/modbus/write'), {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ip: modbusConfig.ip, port: Number(modbusConfig.port), slaveId: Number(modbusConfig.slaveId), address: Number(modbusId) - 1, value: booleanValue })
+                    });
+                } catch (e) { console.warn("Write Modbus failed", e); }
+            };
+
+            const toggleRoomCall = async (roomId, isForcedOff = false) => {
+                const room = rooms.find(r => r.id === roomId);
+                if (!room) return;
+                
+                if (room.status === 'calling' && !isForcedOff) {
+                    setRooms(prev => prev.map(r => r.id === roomId ? { ...r, status: 'handling' } : r));
+                } else {
+                    await writeModbusCoil(room.modbusId, !isForcedOff && room.status === 'idle');
+                    setRooms(prev => prev.map(r => r.id === roomId ? { ...r, status: isForcedOff || room.status !== 'idle' ? 'idle' : 'calling', lastCall: room.status === 'idle' ? new Date() : r.lastCall } : r));
+                }
+            };
+            
+            const handleCheckConnection = async () => {
+                setIsCheckingConnection(true); setConnectionStatus(null);
+                try {
+                    await fetch(proxyUrl, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ ip: modbusConfig.ip, port: Number(modbusConfig.port), slaveId: 1, functionCode: '1', address: 0, quantity: 1 }) });
+                    setConnectionStatus('success'); addSystemLog('Sistem', `Proxy Node.js Terhubung`);
+                } catch (e) {
+                    setConnectionStatus('error'); addSystemLog('Sistem', `Koneksi Proxy Node.js Gagal`);
+                }
+                setIsCheckingConnection(false);
+            };
+
+            const handleCheckModbus = async () => {
+                setIsCheckingModbus(true); setModbusStatus('disconnected');
+                try {
+                    const res = await fetch(proxyUrl, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ ip: modbusConfig.ip, port: Number(modbusConfig.port), slaveId: Number(modbusConfig.slaveId), functionCode: String(modbusConfig.funcCode), address: 0, quantity: 1 }) });
+                    const data = await res.json();
+                    if(data.success) { setModbusStatus('connected'); addSystemLog('Sistem', `Koneksi Modbus ESP32 Berhasil`); } 
+                    else { throw new Error("Modbus Failed"); }
+                } catch(e) {
+                    setModbusStatus('error'); addSystemLog('Sistem', `Koneksi Modbus ESP32 Gagal`);
+                }
+                setIsCheckingModbus(false);
+            };
+
+            // ============================================================================
+            // LOGGING & HELPERS
+            // ============================================================================
+            const formatResponseTime = (start, end) => {
+                if (!start || !end) return '-';
+                const diffSec = Math.floor((end - start) / 1000);
+                if (diffSec < 0) return '-';
+                const minutes = Math.floor(diffSec / 60);
+                const seconds = diffSec % 60;
+                if (minutes > 0) return `${minutes}m ${seconds}s`;
+                return `${seconds}s`;
+            };
+
+            const startLog = (roomName, type) => {
+                setLogs(prev => [{ id: Date.now(), room: roomName, type, startTime: new Date().toLocaleTimeString('id-ID'), endTime: '-', status: 'Memanggil', rawStartTime: Date.now(), rawEndTime: null }, ...prev].slice(0, 1000));
+            };
+            
+            const updateLogStatus = (roomName, newStatus) => {
+                setLogs(prev => {
+                    let done = false;
+                    return prev.map(log => {
+                        if (!done && log.room === roomName && log.status !== 'Selesai' && log.type !== 'Sistem') {
+                            done = true; return { ...log, status: newStatus, endTime: new Date().toLocaleTimeString('id-ID'), rawEndTime: Date.now() };
+                        }
+                        return log;
+                    });
+                });
+            };
+            
+            const addSystemLog = (roomName, action) => {
+                setLogs(prev => [{ id: Date.now(), room: roomName, type: 'Sistem', startTime: new Date().toLocaleTimeString('id-ID'), endTime: '-', status: action, rawStartTime: Date.now(), rawEndTime: null }, ...prev].slice(0, 1000));
+            };
+
+            const exportLogs = (format) => {
+                if (logs.length === 0) {
+                    alert("Tidak ada data log untuk diexport.");
+                    return;
+                }
+                const XLSX = window.XLSX;
+                const formattedLogs = logs.map(log => ({
+                    'Waktu Mulai': log.startTime,
+                    'Waktu Selesai': log.endTime,
+                    'Waktu Respon': formatResponseTime(log.rawStartTime, log.rawEndTime),
+                    'Kamar': log.room,
+                    'Jenis Panggilan': log.type,
+                    'Status': log.status
+                }));
+                const ws = XLSX.utils.json_to_sheet(formattedLogs);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "Log Aktivitas");
+                const dateStr = new Date().toISOString().slice(0,10);
+                XLSX.writeFile(wb, `Riwayat_Nurse_Call_${dateStr}.${format}`);
+            };
+
+            const handleFileRead = (e, setter, isVideo = false, typeSetter = null) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    setter(reader.result);
+                    if (isVideo && typeSetter) {
+                        typeSetter(file.type.startsWith('video/') ? 'video' : 'image');
+                    }
+                };
+                reader.readAsDataURL(file);
+            };
+
+            const handlePerChannelAudio = (e, callback) => {
+                const file = e.target.files[0];
+                if (!file) { callback(null); return; }
+                const reader = new FileReader();
+                reader.onloadend = () => callback(reader.result);
+                reader.readAsDataURL(file);
+            };
+
+            const handleFileUpload = async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const XLSX = window.XLSX;
+                const reader = new FileReader();
+                reader.onload = (evt) => {
+                    const bstr = evt.target.result;
+                    const wb = XLSX.read(bstr, { type: 'binary' });
+                    const wsname = wb.SheetNames[0];
+                    const data = XLSX.utils.sheet_to_json(wb.Sheets[wsname]);
+                    
+                    const importedRooms = data.map((row, index) => ({
+                        id: `room-${Date.now()}-${index}`,
+                        channel: parseInt(row.Channel) || (index + 1),
+                        modbusId: row['Modbus Coils'] !== undefined && row['Modbus Coils'] !== '' ? parseInt(row['Modbus Coils'], 10) : (parseInt(row.Channel) || (index + 1)),
+                        name: row['Nama Kamar'] || `Kamar ${row.Channel}`,
+                        callType: CALL_TYPES.includes(row['Jenis Panggilan']) ? row['Jenis Panggilan'] : 'Bed',
+                        status: 'idle',
+                        lastCall: null,
+                        customAudio: null
+                    }));
+
+                    if (importedRooms.length > 0) {
+                        setRooms(importedRooms);
+                        addSystemLog('Sistem', `Import ${importedRooms.length} Kamar Selesai`);
+                        alert(`Berhasil mengimpor ${importedRooms.length} kamar dari Excel.`);
+                    }
+                };
+                reader.readAsBinaryString(file);
+                e.target.value = null;
+            };
+
+            const downloadTemplate = async () => {
+                const XLSX = window.XLSX;
+                const templateData = [
+                    { 'Channel': 1, 'Modbus Coils': 1, 'Nama Kamar': 'Kamar 101', 'Jenis Panggilan': 'Bed' },
+                    { 'Channel': 2, 'Modbus Coils': 2, 'Nama Kamar': 'Kamar 102', 'Jenis Panggilan': 'Toilet Emergency' },
+                    { 'Channel': 3, 'Modbus Coils': 3, 'Nama Kamar': 'VIP 201', 'Jenis Panggilan': 'Code Blue' }
+                ];
+                const ws = XLSX.utils.json_to_sheet(templateData);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "Template");
+                XLSX.writeFile(wb, "template_kamar_nurse_call.xlsx");
+            };
+
+            // ============================================================================
+            // UI COMPONENTS (INTERNAL)
+            // ============================================================================
+            const SidebarItem = ({ id, icon, label }) => (
+                <button onClick={() => setActiveTab(id)} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all font-semibold ${activeTab === id ? 'bg-brand-600 text-white shadow-lg shadow-brand-500/40' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}>
+                    <Icon name={icon} className="w-5 h-5" /> {label}
+                </button>
+            );
+
+            // ============================================================================
+            // RENDER: DISPLAY MODE (FULLSCREEN DASHBOARD)
+            // ============================================================================
+            if (activeTab === 'display') {
+                return (
+                    <div 
+                        className="fixed inset-0 bg-slate-900 flex flex-col z-[100] text-white overflow-hidden" 
+                        onMouseMove={handleDisplayInteraction}
+                        onClick={handleDisplayInteraction}
+                    >
+                        
+                        {/* Background Layer (Image) */}
+                        {currentDisplayBg && currentDisplayBgType === 'image' && (
+                            <div className="absolute inset-0 w-full h-full z-0" style={{ 
+                                backgroundImage: `url(${currentDisplayBg})`, 
+                                backgroundSize: 'cover', 
+                                backgroundPosition: 'center',
+                                filter: `brightness(${currentBrightness}%)`,
+                                transition: 'filter 1.5s ease-in-out'
+                            }}></div>
+                        )}
+
+                        {/* Background Layer (Video) */}
+                        {currentDisplayBg && currentDisplayBgType === 'video' && (
+                            <video autoPlay loop muted playsInline className="absolute inset-0 w-full h-full object-cover z-0" src={currentDisplayBg} style={{
+                                filter: `brightness(${currentBrightness}%)`,
+                                transition: 'filter 1.5s ease-in-out'
+                            }} />
+                        )}
+                        
+                        {/* Soft overlay just to ensure text is readable without making it dark */}
+                        <div className="absolute inset-0 bg-black/20 z-0 pointer-events-none"></div>
+
+                        {/* Display Header */}
+                        <div className="relative z-10 glass-dark px-8 py-5 flex justify-between items-center border-b border-white/10 shadow-2xl">
+                            <div className="flex items-center gap-5">
+                                {sysPrefs.displayLogo ? <img src={sysPrefs.displayLogo} className="h-14 rounded bg-white/10 p-1" alt="Logo"/> : <Icon name="activity" className="w-10 h-10 text-brand-500" />}
+                                <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white to-slate-400">{sysPrefs.displayTitle}</h1>
+                            </div>
+                            {sysPrefs.showClock && (
+                                <div className="text-4xl md:text-6xl font-mono font-bold text-brand-400 tracking-tighter drop-shadow-[0_0_15px_rgba(59,130,246,0.5)]">
+                                    {currentTime.toLocaleTimeString('id-ID')}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Control Overlays (Auto Hidden after 3 seconds) */}
+                        <div className={`absolute top-6 right-6 z-50 transition-opacity duration-500 ${displayControlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+                            <button onClick={() => setActiveTab('dashboard')} className="bg-red-600 hover:bg-red-500 px-6 py-3 rounded-full font-bold flex items-center gap-2 shadow-xl hover:scale-105 transition-all border border-red-400">
+                                <Icon name="x" className="w-5 h-5"/> Keluar Display
+                            </button>
+                        </div>
+                        <div className={`absolute bottom-20 right-6 z-50 glass-dark rounded-full px-4 py-2 flex gap-4 border border-white/20 transition-opacity duration-500 ${displayControlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+                            <Icon name="zoom-out" className="w-5 h-5" />
+                            <input 
+                                type="range" min="0.5" max="2" step="0.1" value={sysPrefs.displayZoom} 
+                                onChange={e => {
+                                    setSysPrefs({...sysPrefs, displayZoom: parseFloat(e.target.value)});
+                                    handleDisplayInteraction();
+                                }} 
+                                className="w-32 accent-brand-500" 
+                            />
+                            <Icon name="zoom-in" className="w-5 h-5" />
+                        </div>
+
+                        {/* Display Body */}
+                        <div className="relative z-10 flex-1 p-10 overflow-y-auto custom-scrollbar flex items-center justify-center">
+                            {activeCalls.length === 0 && handledCalls.length === 0 ? (
+                                sysPrefs.showStandbyMessage && (
+                                    <div className="text-center animate-pulse-fast flex flex-col items-center drop-shadow-lg">
+                                        <Icon name="shield-check" className="w-40 h-40 text-emerald-400 mb-8 drop-shadow-[0_0_30px_rgba(16,185,129,0.8)]" />
+                                        <h2 className="text-6xl font-black uppercase tracking-widest text-white drop-shadow-md">Kondisi Aman</h2>
+                                        <p className="text-2xl mt-4 text-white font-semibold tracking-widest drop-shadow-md bg-black/30 px-6 py-2 rounded-full">Sistem Standby & Siap</p>
+                                    </div>
+                                )
+                            ) : (
+                                <div className="w-full h-full align-top" style={{ zoom: sysPrefs.displayZoom }}>
+                                    <div className="grid gap-8 grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 content-start">
+                                        {[...activeCalls, ...handledCalls].map(room => {
+                                            const config = getCallTypeConfig(room.callType);
+                                            const isHandling = room.status === 'handling';
+                                            return (
+                                                <div key={room.id} className={`relative overflow-hidden rounded-3xl p-8 flex flex-col items-center justify-center text-center border border-white/20 transition-all ${isHandling ? 'bg-amber-500/90 text-amber-950 shadow-[0_0_40px_rgba(245,158,11,0.4)]' : `${config.bg} ${config.text} ${config.shadow} animate-pulse scale-105 z-20`}`}>
+                                                    {/* Glass Overlay for depth */}
+                                                    <div className="absolute inset-0 bg-gradient-to-br from-white/20 to-transparent opacity-50"></div>
+                                                    
+                                                    <div className="relative z-10 w-full">
+                                                        <div className="flex justify-between items-center w-full mb-6">
+                                                            {sysPrefs.showChannel && <span className="bg-black/30 px-4 py-1.5 rounded-full text-sm font-black font-mono tracking-widest uppercase">CH {room.channel}</span>}
+                                                            <span className="bg-black/30 px-4 py-1.5 rounded-full text-sm font-bold uppercase tracking-wider">{room.callType}</span>
+                                                        </div>
+                                                        <h3 className="font-black text-5xl md:text-6xl mb-6 drop-shadow-lg leading-tight">{room.name}</h3>
+                                                        <div className="bg-white/20 px-6 py-3 rounded-full text-xl font-black uppercase tracking-widest flex items-center justify-center gap-3 backdrop-blur-md border border-white/30 shadow-inner">
+                                                            {isHandling ? <Icon name="user" className="w-8 h-8" /> : <Icon name={config.icon} className="w-8 h-8 animate-ring" />}
+                                                            {isHandling ? 'Ditangani' : room.callType}
+                                                        </div>
+                                                        <div className="mt-6 text-sm font-mono opacity-80 bg-black/20 py-2 rounded-xl">Waktu: {room.lastCall ? new Date(room.lastCall).toLocaleTimeString('id-ID') : '-'}</div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Marquee Footer */}
+                        {sysPrefs.marqueeText && (
+                            <div className="relative z-10 bg-brand-900 text-brand-100 py-3 border-t border-brand-800 overflow-hidden whitespace-nowrap flex items-center">
+                                <div className="absolute left-0 bg-brand-900 z-20 px-4 py-3 h-full flex items-center border-r border-brand-700 font-bold uppercase tracking-widest text-sm shadow-xl">
+                                    <Icon name="info" className="w-5 h-5 mr-2 text-brand-400" /> Informasi
+                                </div>
+                                <div className="pl-40 inline-block animate-marquee font-semibold tracking-wide text-lg">
+                                    {sysPrefs.marqueeText} &nbsp;&nbsp;&nbsp; • &nbsp;&nbsp;&nbsp; {sysPrefs.marqueeText}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            }
+
+            // ============================================================================
+            // RENDER: ADMIN DASHBOARD
+            // ============================================================================
+            return (
+                <div className="min-h-screen flex bg-slate-50 text-slate-800">
+                    
+                    {/* SIDEBAR */}
+                    <aside className="w-72 bg-dark-900 text-slate-300 flex flex-col shadow-2xl z-20 relative">
+                        <div className="p-6 flex items-center gap-4 bg-dark-950 border-b border-slate-800">
+                            <div className="bg-brand-600 p-2 rounded-xl shadow-lg shadow-brand-500/30"><Icon name="activity" className="w-8 h-8 text-white" /></div>
+                            <div>
+                                <h1 className="text-xl font-black text-white tracking-tight leading-none">SmartCall</h1>
+                                <p className="text-xs text-brand-400 font-bold uppercase tracking-widest mt-1">Enterprise</p>
+                            </div>
+                        </div>
+                        <div className="flex-1 overflow-y-auto py-6 px-4 space-y-2 custom-scrollbar">
+                            <div className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4 mt-2 px-2">Menu Utama</div>
+                            <SidebarItem id="dashboard" icon="layout-dashboard" label="Dashboard" />
+                            <SidebarItem id="rooms" icon="bed-double" label="Manajemen Kamar" />
+                            <SidebarItem id="logs" icon="bar-chart-3" label="Statistik & Log" />
+                            
+                            <div className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4 mt-8 px-2">Sistem</div>
+                            <SidebarItem id="settings" icon="settings" label="Pengaturan" />
+                            <button onClick={() => setActiveTab('display')} className="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all font-bold text-emerald-400 hover:bg-emerald-900/30 hover:text-emerald-300 mt-2 border border-emerald-900/50 bg-emerald-950/20">
+                                <Icon name="monitor-play" className="w-5 h-5" /> Buka Mode Display
+                            </button>
+                        </div>
+                        
+                        {/* Status Footer */}
+                        <div className="p-4 bg-dark-950 border-t border-slate-800">
+                            <div className="flex items-center justify-between text-xs font-mono bg-dark-800 p-3 rounded-lg border border-slate-700">
+                                <span className="text-slate-400">Modbus TCP</span>
+                                <div className="flex items-center gap-2 font-bold">
+                                    {modbusStatus === 'connected' ? <><span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> <span className="text-emerald-500">Online</span></> : 
+                                     modbusStatus === 'error' ? <><span className="w-2 h-2 rounded-full bg-red-500"></span> <span className="text-red-500">Error</span></> : 
+                                     <><span className="w-2 h-2 rounded-full bg-slate-500"></span> <span className="text-slate-500">Offline</span></>}
+                                </div>
+                            </div>
+                        </div>
+                    </aside>
+
+                    {/* MAIN CONTENT AREA */}
+                    <main className="flex-1 flex flex-col h-screen overflow-hidden relative">
+                        
+                        {/* TOP HEADER */}
+                        <header className="bg-white/80 backdrop-blur-md border-b border-slate-200 h-20 flex items-center justify-between px-8 z-10 sticky top-0">
+                            <h2 className="text-2xl font-black text-slate-800 capitalize tracking-tight">
+                                {activeTab === 'rooms' ? 'Manajemen Kamar' : activeTab === 'logs' ? 'Statistik & Riwayat Log' : activeTab}
+                            </h2>
+                            <div className="flex items-center gap-6">
+                                <button onClick={() => setSysPrefs({...sysPrefs, audioEnabled: !sysPrefs.audioEnabled})} className={`flex items-center gap-2 px-4 py-2 rounded-full font-bold text-sm transition-all shadow-sm border ${sysPrefs.audioEnabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'}`}>
+                                    <Icon name={sysPrefs.audioEnabled ? 'volume-2' : 'volume-x'} className="w-4 h-4" /> 
+                                    {sysPrefs.audioEnabled ? 'Audio Aktif' : 'Audio Senyap'}
+                                </button>
+                                <div className="h-8 w-px bg-slate-200"></div>
+                                <div className="flex items-center gap-3 bg-slate-100 px-5 py-2.5 rounded-full border border-slate-200 shadow-inner">
+                                    <Icon name="clock" className="w-5 h-5 text-brand-600" />
+                                    <span className="text-lg font-mono font-bold text-slate-700 tracking-wider">{currentTime.toLocaleTimeString('id-ID')}</span>
+                                </div>
+                            </div>
+                        </header>
+
+                        {/* SCROLLABLE CONTENT */}
+                        <div className="flex-1 overflow-y-auto p-8 custom-scrollbar">
+                            
+                            {/* TAB: DASHBOARD */}
+                            {activeTab === 'dashboard' && (
+                                <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                    
+                                    {/* Stats Row */}
+                                    <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                                        <div className="glass-panel p-6 rounded-3xl border-b-4 border-b-red-500 shadow-sm flex items-center justify-between relative overflow-hidden group">
+                                            <div className="absolute -right-6 -top-6 bg-red-100 w-24 h-24 rounded-full opacity-50 group-hover:scale-150 transition-transform duration-500"></div>
+                                            <div className="relative z-10"><p className="text-slate-500 font-bold uppercase tracking-widest text-xs mb-1">Darurat Aktif</p><p className="text-5xl font-black text-red-600">{activeCalls.length}</p></div>
+                                            <Icon name="siren" className={`w-12 h-12 relative z-10 ${activeCalls.length > 0 ? 'text-red-500 animate-pulse' : 'text-slate-200'}`} />
+                                        </div>
+                                        <div className="glass-panel p-6 rounded-3xl border-b-4 border-b-amber-400 shadow-sm flex items-center justify-between relative overflow-hidden group">
+                                            <div className="absolute -right-6 -top-6 bg-amber-100 w-24 h-24 rounded-full opacity-50 group-hover:scale-150 transition-transform duration-500"></div>
+                                            <div className="relative z-10"><p className="text-slate-500 font-bold uppercase tracking-widest text-xs mb-1">Ditangani</p><p className="text-5xl font-black text-amber-500">{handledCalls.length}</p></div>
+                                            <Icon name="user-check" className="w-12 h-12 relative z-10 text-amber-400" />
+                                        </div>
+                                        <div className="glass-panel p-6 rounded-3xl border-b-4 border-b-emerald-500 shadow-sm flex items-center justify-between relative overflow-hidden group">
+                                            <div className="absolute -right-6 -top-6 bg-emerald-100 w-24 h-24 rounded-full opacity-50 group-hover:scale-150 transition-transform duration-500"></div>
+                                            <div className="relative z-10"><p className="text-slate-500 font-bold uppercase tracking-widest text-xs mb-1">Standby Aman</p><p className="text-5xl font-black text-emerald-600">{idleCalls.length}</p></div>
+                                            <Icon name="shield-check" className="w-12 h-12 relative z-10 text-emerald-400" />
+                                        </div>
+                                        <div className="glass-panel p-6 rounded-3xl border-b-4 border-b-brand-500 shadow-sm flex items-center justify-between relative overflow-hidden group">
+                                            <div className="absolute -right-6 -top-6 bg-brand-100 w-24 h-24 rounded-full opacity-50 group-hover:scale-150 transition-transform duration-500"></div>
+                                            <div className="relative z-10"><p className="text-slate-500 font-bold uppercase tracking-widest text-xs mb-1">Avg Respon</p><p className="text-4xl font-black text-brand-600 font-mono mt-2">{avgResponseTime}</p></div>
+                                            <Icon name="timer" className="w-12 h-12 relative z-10 text-brand-400" />
+                                        </div>
+                                    </div>
+
+                                    {/* Active Calls Highlight */}
+                                    {activeCalls.length > 0 && (
+                                        <div className="bg-red-50/80 border border-red-200 rounded-3xl p-6 shadow-sm">
+                                            <h3 className="text-red-800 font-black text-lg mb-4 flex items-center gap-2"><Icon name="alert-circle" className="animate-pulse" /> Butuh Tindakan Segera</h3>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                                                {activeCalls.map(room => {
+                                                    const config = getCallTypeConfig(room.callType);
+                                                    return (
+                                                        <div key={room.id} className="bg-white p-5 rounded-2xl border-l-4 shadow-sm flex justify-between items-center" style={{ borderLeftColor: config.bg.replace('bg-', '') }}>
+                                                            <div className="w-full">
+                                                                <div className="flex items-center gap-2 mb-1"><span className="text-xs font-mono text-slate-400">CH-{room.channel}</span></div>
+                                                                <div className="text-xl font-black text-slate-800">{room.name}</div>
+                                                                <div className={`text-sm font-bold mt-1 flex items-center gap-1 ${config.text.replace('white', config.bg.split('-')[1]+'-600')}`}><Icon name={config.icon} className="w-4 h-4"/> {room.callType}</div>
+                                                                
+                                                                <div className="flex gap-2 w-full mt-4">
+                                                                    <button onClick={() => toggleRoomCall(room.id)} className="w-full bg-amber-400 hover:bg-amber-500 text-amber-950 font-bold py-2.5 rounded-xl shadow-md transition-transform active:scale-95 flex items-center justify-center gap-1 text-sm">
+                                                                        <Icon name="check-circle-2" className="w-4 h-4" /> Respon
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    )
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Standby & Handled List (Single Grid) */}
+                                    <div className="glass-panel rounded-3xl border shadow-sm p-6">
+                                        <h3 className="text-slate-800 font-black text-lg mb-6 flex items-center gap-2"><Icon name="layout-list" /> Pantauan Semua Kamar Standby</h3>
+                                        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                                            {rooms.filter(r => r.status !== 'calling').map(room => (
+                                                <div key={room.id} className={`p-4 rounded-2xl border transition-all ${room.status === 'handling' ? 'bg-amber-50 border-amber-300 shadow-sm' : 'bg-white border-slate-200 hover:border-brand-300 hover:shadow-md'}`}>
+                                                    <div className="flex justify-between items-start mb-2">
+                                                        <Icon name={getCallTypeConfig(room.callType).icon} className={`w-5 h-5 ${room.status === 'handling' ? 'text-amber-500' : 'text-slate-300'}`} />
+                                                        <span className="text-[10px] font-mono font-bold text-slate-400 bg-slate-50 px-1.5 rounded border">CH-{room.channel}</span>
+                                                    </div>
+                                                    <div className={`font-bold ${room.status === 'handling' ? 'text-amber-900' : 'text-slate-700'}`}>{room.name}</div>
+                                                    {room.status === 'handling' ? 
+                                                        <button onClick={() => toggleRoomCall(room.id, true)} className="mt-3 w-full bg-amber-200 hover:bg-amber-300 text-amber-900 text-xs font-bold py-2 rounded-lg transition-colors">Selesai</button>
+                                                    : 
+                                                        <div className="mt-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1.5 h-1.5 bg-emerald-400 rounded-full"></span> Standby</div>
+                                                    }
+                                                </div>
+                                            ))}
+                                            {rooms.filter(r => r.status !== 'calling').length === 0 && (
+                                                <div className="col-span-full py-6 text-center text-slate-400 font-medium">Tidak ada kamar standby saat ini.</div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* TAB: ROOMS MANAGEMENT */}
+                            {activeTab === 'rooms' && (
+                                <div className="space-y-6 animate-in fade-in duration-500">
+                                    <div className="glass-panel p-6 rounded-3xl border shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 bg-emerald-50/30">
+                                        <div>
+                                            <h3 className="font-black text-lg text-slate-800 flex items-center gap-2"><Icon name="file-spreadsheet" className="w-5 h-5 text-emerald-600"/> Import Data Kamar (Excel)</h3>
+                                            <p className="text-xs text-slate-500 mt-1">Unggah file Excel untuk mengganti seluruh daftar kamar secara massal.</p>
+                                        </div>
+                                        <div className="flex gap-3">
+                                            <button onClick={downloadTemplate} className="text-sm bg-white border border-slate-200 text-slate-600 hover:text-brand-600 hover:border-brand-300 px-4 py-2 rounded-xl font-bold flex items-center gap-2 transition-colors shadow-sm">
+                                                <Icon name="download" className="w-4 h-4" /> Download Template
+                                            </button>
+                                            <label className="text-sm bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-emerald-500/30 transition-transform active:scale-95 cursor-pointer">
+                                                <Icon name="upload" className="w-4 h-4" /> Import Excel
+                                                <input type="file" accept=".xlsx, .xls, .csv" onChange={handleFileUpload} className="hidden" />
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <div className="glass-panel p-6 rounded-3xl border shadow-sm">
+                                        <div className="flex justify-between items-center mb-6">
+                                            <h3 className="font-black text-lg text-slate-800">Tambah Kamar Baru</h3>
+                                        </div>
+                                        <form onSubmit={(e) => { e.preventDefault(); const nextChannel = rooms.length > 0 ? Math.max(...rooms.map(r => r.channel)) + 1 : 1; const mId = roomForm.modbusId !== '' ? parseInt(roomForm.modbusId, 10) : nextChannel; setRooms([...rooms, { id: `room-${Date.now()}`, channel: nextChannel, modbusId: mId, name: roomForm.name, callType: roomForm.callType, status: 'idle', lastCall: null, customAudio: roomForm.customAudio }]); setRoomForm({ id: null, channel: '', name: '', modbusId: '', callType: CALL_TYPES[0], customAudio: null }); }} className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+                                            <div className="col-span-1"><label className="text-xs font-bold text-slate-500 mb-1 block">Nama Kamar</label><input type="text" value={roomForm.name} onChange={e=>setRoomForm({...roomForm, name: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-brand-500 font-bold" required /></div>
+                                            <div className="col-span-1"><label className="text-xs font-bold text-slate-500 mb-1 block">Jenis Panggilan</label><select value={roomForm.callType} onChange={e=>setRoomForm({...roomForm, callType: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold">{CALL_TYPES.map(t=><option key={t}>{t}</option>)}</select></div>
+                                            <div className="col-span-1"><label className="text-xs font-bold text-slate-500 mb-1 block">Modbus ID (Coil)</label><input type="number" value={roomForm.modbusId} onChange={e=>setRoomForm({...roomForm, modbusId: e.target.value})} placeholder="Auto" className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold font-mono" /></div>
+                                            <div className="col-span-1">
+                                                <label className="text-xs font-bold text-slate-500 mb-1 block">Audio MP3 Channel Ini</label>
+                                                <input type="file" accept="audio/*" onChange={e => handlePerChannelAudio(e, val => setRoomForm({...roomForm, customAudio: val}))} className="w-full text-xs p-2 border border-slate-200 rounded-xl bg-white file:hidden" title="Pilih MP3/WAV Khusus Kamar Ini" />
+                                            </div>
+                                            <div className="col-span-1"><button type="submit" className="w-full bg-brand-600 hover:bg-brand-700 text-white p-3 rounded-xl font-bold shadow-lg shadow-brand-500/30 flex justify-center items-center gap-2"><Icon name="plus-circle" className="w-5 h-5"/> Tambah</button></div>
+                                        </form>
+                                    </div>
+
+                                    <div className="glass-panel rounded-3xl border shadow-sm overflow-hidden">
+                                        <div className="overflow-x-auto custom-scrollbar">
+                                            <table className="w-full text-left border-collapse whitespace-nowrap">
+                                                <thead className="bg-slate-50/80 border-b border-slate-200">
+                                                    <tr><th className="p-5 font-bold text-slate-500 text-xs uppercase tracking-wider">CH</th><th className="p-5 font-bold text-slate-500 text-xs uppercase tracking-wider">Coil</th><th className="p-5 font-bold text-slate-500 text-xs uppercase tracking-wider">Nama Kamar</th><th className="p-5 font-bold text-slate-500 text-xs uppercase tracking-wider">Default Alert</th><th className="p-5 font-bold text-slate-500 text-xs uppercase tracking-wider text-center">Audio MP3</th><th className="p-5 font-bold text-slate-500 text-xs uppercase tracking-wider text-center">Aksi</th></tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100">
+                                                    {rooms.map(room => (
+                                                        <tr key={room.id} className="hover:bg-brand-50/50 transition-colors">
+                                                            <td className="p-5 font-mono font-bold text-slate-400">{room.channel}</td>
+                                                            {editingRoomId === room.id ? (
+                                                                <>
+                                                                    <td className="p-3"><input type="number" value={editFormData.modbusId} onChange={e=>setEditFormData({...editFormData, modbusId: e.target.value})} className="w-full p-2 border rounded bg-white text-center font-mono" /></td>
+                                                                    <td className="p-3"><input value={editFormData.name} onChange={e=>setEditFormData({...editFormData, name: e.target.value})} className="w-full p-2 border rounded bg-white font-bold" /></td>
+                                                                    <td className="p-3"><select value={editFormData.callType} onChange={e=>setEditFormData({...editFormData, callType: e.target.value})} className="w-full p-2 border rounded bg-white">{CALL_TYPES.map(t=><option key={t}>{t}</option>)}</select></td>
+                                                                    <td className="p-3 text-center">
+                                                                        <input type="file" accept="audio/*" onChange={e => handlePerChannelAudio(e, val => setEditFormData({...editFormData, customAudio: val}))} className="w-full max-w-[120px] text-[10px] p-1 border rounded bg-white file:hidden mx-auto block" title="Ubah Audio Kamar" />
+                                                                        {editFormData.customAudio && <span className="text-[9px] text-emerald-600 font-bold block mt-1">Audio Tersimpan</span>}
+                                                                    </td>
+                                                                    <td className="p-3 text-center"><button onClick={() => { setRooms(rooms.map(r => r.id === room.id ? { ...r, ...editFormData, modbusId: editFormData.modbusId !== '' ? parseInt(editFormData.modbusId, 10) : r.modbusId } : r)); setEditingRoomId(null); }} className="text-emerald-600 bg-emerald-50 hover:bg-emerald-100 p-2.5 rounded-lg font-bold flex items-center gap-1 mx-auto"><Icon name="save" className="w-4 h-4"/> Simpan</button></td>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <td className="p-5 font-mono font-bold text-brand-600 bg-brand-50 rounded-lg inline-block my-3 ml-4">{room.modbusId}</td>
+                                                                    <td className="p-5 font-black text-slate-800 text-lg">{room.name}</td>
+                                                                    <td className="p-5">
+                                                                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold ${getCallTypeConfig(room.callType).bg} text-white`}>
+                                                                            <Icon name={getCallTypeConfig(room.callType).icon} className="w-3 h-3" /> {room.callType}
+                                                                        </span>
+                                                                    </td>
+                                                                    <td className="p-5 text-center">
+                                                                        {room.customAudio ? <span className="inline-flex items-center gap-1 text-emerald-600 bg-emerald-50 px-2 py-1 rounded text-xs font-bold border border-emerald-200"><Icon name="music" className="w-3 h-3"/> Terpasang</span> : <span className="text-slate-300">-</span>}
+                                                                    </td>
+                                                                    <td className="p-5 text-center flex justify-center gap-3">
+                                                                        <button onClick={() => { setEditingRoomId(room.id); setEditFormData({ name: room.name, callType: room.callType, modbusId: room.modbusId, customAudio: room.customAudio }); }} className="text-slate-400 hover:text-brand-600 bg-white shadow-sm border p-2.5 rounded-xl transition-all hover:scale-110"><Icon name="edit-2" className="w-4 h-4" /></button>
+                                                                        <button onClick={() => setRooms(rooms.filter(r => r.id !== room.id))} className="text-slate-400 hover:text-red-600 bg-white shadow-sm border p-2.5 rounded-xl transition-all hover:scale-110"><Icon name="trash-2" className="w-4 h-4" /></button>
+                                                                    </td>
+                                                                </>
+                                                            )}
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* TAB: LOGS & STATS */}
+                            {activeTab === 'logs' && (
+                                <div className="space-y-6 animate-in fade-in duration-500">
+                                    
+                                    {/* Charts */}
+                                    <div className="glass-panel p-6 rounded-3xl border shadow-sm">
+                                        <h3 className="font-black text-lg text-slate-800 mb-6 flex items-center gap-2"><Icon name="trending-up" className="text-brand-500"/> Tren Panggilan 7 Hari Terakhir</h3>
+                                        <LogChart logs={logs} />
+                                    </div>
+
+                                    {/* Log Table */}
+                                    <div className="glass-panel rounded-3xl border shadow-sm overflow-hidden flex flex-col h-[600px]">
+                                        <div className="p-6 border-b border-slate-200 bg-slate-50/50 flex flex-col md:flex-row justify-between gap-4 items-center">
+                                            <div className="flex gap-3">
+                                                <select value={logFilter.type} onChange={e=>setLogFilter({...logFilter, type: e.target.value})} className="p-2 border rounded-xl bg-white font-bold text-sm text-slate-600 shadow-sm">
+                                                    <option value="All">Semua Jenis Panggilan</option>
+                                                    {CALL_TYPES.map(t=><option key={t} value={t}>{t}</option>)}
+                                                    <option value="Sistem">Log Sistem</option>
+                                                </select>
+                                                <input type="date" value={logFilter.date} onChange={e=>setLogFilter({...logFilter, date: e.target.value})} className="p-2 border rounded-xl bg-white font-bold text-sm text-slate-600 shadow-sm" />
+                                                {(logFilter.type !== 'All' || logFilter.date !== '') && <button onClick={()=>setLogFilter({type:'All', date:''})} className="p-2 text-slate-400 hover:text-red-500"><Icon name="x-circle" className="w-5 h-5"/></button>}
+                                            </div>
+                                            <div className="flex gap-2">
+                                                <button onClick={() => exportLogs('xlsx')} className="text-sm bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-emerald-500/30 transition-transform active:scale-95"><Icon name="file-spreadsheet" className="w-4 h-4" /> Excel</button>
+                                                <button onClick={() => setLogs([])} className="text-sm bg-white border border-red-200 text-red-600 hover:bg-red-50 px-4 py-2 rounded-xl font-bold flex items-center gap-2 transition-transform active:scale-95"><Icon name="trash-2" className="w-4 h-4" /> Bersihkan</button>
+                                            </div>
+                                        </div>
+                                        <div className="flex-1 overflow-y-auto custom-scrollbar">
+                                            <table className="w-full text-left border-collapse whitespace-nowrap min-w-[800px]">
+                                                <thead className="bg-white sticky top-0 z-10 border-b border-slate-200 shadow-sm">
+                                                    <tr><th className="p-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Tanggal/Waktu</th><th className="p-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Kamar</th><th className="p-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Jenis</th><th className="p-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Respon</th><th className="p-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Durasi</th><th className="p-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Status Akhir</th></tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100 bg-white/50">
+                                                    {logs.filter(l => {
+                                                        if (logFilter.type !== 'All' && l.type !== logFilter.type) return false;
+                                                        if (logFilter.date !== '') {
+                                                            const logDate = new Date(l.rawStartTime).toISOString().split('T')[0];
+                                                            if (logDate !== logFilter.date) return false;
+                                                        }
+                                                        return true;
+                                                    }).map(log => (
+                                                        <tr key={log.id} className="hover:bg-slate-50">
+                                                            <td className="p-4 text-sm font-mono text-slate-500">{new Date(log.rawStartTime).toLocaleDateString('id-ID')} <span className="font-bold text-slate-700 ml-2">{log.startTime}</span></td>
+                                                            <td className="p-4"><div className="font-bold text-slate-800">{log.room}</div></td>
+                                                            <td className="p-4"><span className={`px-2.5 py-1 rounded text-xs font-bold ${log.type==='Sistem'?'bg-slate-100 text-slate-600': 'bg-brand-50 text-brand-700 border border-brand-200'}`}>{log.type}</span></td>
+                                                            <td className="p-4 text-sm font-mono text-slate-500">{log.endTime}</td>
+                                                            <td className="p-4 font-mono font-bold text-brand-600">{formatResponseTime(log.rawStartTime, log.rawEndTime)}</td>
+                                                            <td className="p-4"><span className={`px-2.5 py-1 rounded text-xs font-bold border ${log.status==='Memanggil'?'bg-red-50 border-red-200 text-red-600': log.status==='Ditangani'?'bg-amber-50 border-amber-200 text-amber-600': log.status==='Selesai'?'bg-emerald-50 border-emerald-200 text-emerald-600': 'bg-slate-50 border-slate-200 text-slate-600'}`}>{log.status}</span></td>
+                                                        </tr>
+                                                    ))}
+                                                    {logs.length === 0 && <tr><td colSpan="6" className="p-10 text-center text-slate-400 font-medium">Tidak ada data log.</td></tr>}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* TAB: SETTINGS */}
+                            {activeTab === 'settings' && (
+                                <div className="max-w-5xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
+                                    
+                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                                        {/* Modbus Settings */}
+                                        <div className="glass-panel p-8 rounded-3xl border shadow-sm space-y-5">
+                                            <div className="flex items-center gap-3 mb-6"><div className="p-2 bg-brand-100 rounded-lg text-brand-600"><Icon name="network" className="w-6 h-6"/></div><h3 className="font-black text-xl text-slate-800">Koneksi Modbus TCP</h3></div>
+                                            
+                                            <div><label className="text-xs font-bold text-slate-500 block mb-1.5">Node.js Proxy URL</label><input type="text" value={proxyUrl} onChange={e=>setProxyUrl(e.target.value)} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-sm text-brand-600 focus:ring-2 focus:ring-brand-500" /></div>
+                                            <div className="grid grid-cols-2 gap-4">
+                                                <div><label className="text-xs font-bold text-slate-500 block mb-1.5">IP Address ESP32</label><input type="text" value={modbusConfig.ip} onChange={e=>setModbusConfig({...modbusConfig, ip: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-800" /></div>
+                                                <div><label className="text-xs font-bold text-slate-500 block mb-1.5">Port</label><input type="number" value={modbusConfig.port} onChange={e=>setModbusConfig({...modbusConfig, port: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-800" /></div>
+                                            </div>
+                                            <div className="grid grid-cols-3 gap-4">
+                                                <div><label className="text-xs font-bold text-slate-500 block mb-1.5">Slave ID</label><input type="number" value={modbusConfig.slaveId} onChange={e=>setModbusConfig({...modbusConfig, slaveId: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-center" /></div>
+                                                <div><label className="text-xs font-bold text-slate-500 block mb-1.5">Function</label><select value={modbusConfig.funcCode} onChange={e=>setModbusConfig({...modbusConfig, funcCode: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold"><option value={1}>01 Coils</option><option value={2}>02 DI</option></select></div>
+                                                <div><label className="text-xs font-bold text-slate-500 block mb-1.5">Poll (ms)</label><input type="number" value={modbusConfig.delay} onChange={e=>setModbusConfig({...modbusConfig, delay: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-center" /></div>
+                                            </div>
+                                            <div className="pt-4 border-t border-slate-100 flex gap-3">
+                                                <button onClick={handleCheckConnection} disabled={isCheckingConnection} className="flex-1 bg-slate-800 hover:bg-slate-900 text-white p-3 rounded-xl font-bold flex justify-center items-center gap-2 transition-colors"><Icon name="globe" className="w-4 h-4"/> Ping Proxy</button>
+                                                <button onClick={handleCheckModbus} disabled={isCheckingModbus} className="flex-1 bg-brand-600 hover:bg-brand-700 text-white p-3 rounded-xl font-bold flex justify-center items-center gap-2 transition-colors"><Icon name="plug" className="w-4 h-4"/> Test ESP32</button>
+                                            </div>
+                                        </div>
+
+                                        {/* Display Mode Customization */}
+                                        <div className="glass-panel p-8 rounded-3xl border shadow-sm space-y-5">
+                                            <div className="flex items-center gap-3 mb-6"><div className="p-2 bg-purple-100 rounded-lg text-purple-600"><Icon name="monitor" className="w-6 h-6"/></div><h3 className="font-black text-xl text-slate-800">Kustomisasi Layar</h3></div>
+                                            
+                                            <div><label className="text-xs font-bold text-slate-500 block mb-1.5">Teks Header Utama</label><input type="text" value={sysPrefs.displayTitle} onChange={e=>setSysPrefs({...sysPrefs, displayTitle: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800" /></div>
+                                            <div><label className="text-xs font-bold text-slate-500 block mb-1.5">Running Text (Marquee)</label><input type="text" value={sysPrefs.marqueeText} onChange={e=>setSysPrefs({...sysPrefs, marqueeText: e.target.value})} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800" /></div>
+                                            
+                                            <div>
+                                                <label className="text-xs font-bold text-slate-500 block mb-1.5">Logo RS (Opsional)</label>
+                                                <div className="flex items-center gap-2">
+                                                    <input type="file" accept="image/*" onChange={e=>handleFileRead(e, val=>setSysPrefs({...sysPrefs, displayLogo: val}))} className="w-full text-xs p-2 border rounded-xl bg-white file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100" />
+                                                    {sysPrefs.displayLogo && (
+                                                        <button onClick={() => setSysPrefs({...sysPrefs, displayLogo: null})} className="p-2 bg-red-50 text-red-600 rounded-xl hover:bg-red-100 transition-colors" title="Hapus Logo">
+                                                            <Icon name="trash-2" className="w-4 h-4" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            <div>
+                                                <label className="text-xs font-bold text-slate-500 block mb-1.5">Background Display (Gambar/Video)</label>
+                                                <div className="flex items-center gap-2">
+                                                    <input type="file" accept="image/*,video/*" onChange={e=>handleFileRead(e, val=>setSysPrefs({...sysPrefs, displayBg: val}), true, type=>setSysPrefs(p=>({...p, displayBgType: type})))} className="w-full text-xs p-2 border rounded-xl bg-white file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100" />
+                                                    {sysPrefs.displayBg && (
+                                                        <button onClick={() => setSysPrefs({...sysPrefs, displayBg: null, displayBgType: 'image'})} className="p-2 bg-red-50 text-red-600 rounded-xl hover:bg-red-100 transition-colors" title="Hapus Background">
+                                                            <Icon name="trash-2" className="w-4 h-4" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                <p className="text-[9px] text-slate-400 mt-1 mb-3">Format: JPG, PNG, MP4. Kosongkan untuk warna solid gelap.</p>
+
+                                                <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                                                    <div>
+                                                        <label className="text-[10px] font-bold text-slate-600 block mb-2 flex items-center gap-1"><Icon name="sun" className="w-3 h-3 text-amber-500"/> Kecerahan Siang ({sysPrefs.bgBrightnessDay ?? 100}%)</label>
+                                                        <input type="range" min="10" max="100" value={sysPrefs.bgBrightnessDay ?? 100} onChange={e=>setSysPrefs({...sysPrefs, bgBrightnessDay: parseInt(e.target.value)})} className="w-full accent-amber-500 cursor-pointer" />
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-[10px] font-bold text-slate-600 block mb-2 flex items-center gap-1"><Icon name="moon" className="w-3 h-3 text-indigo-500"/> Kecerahan Malam ({sysPrefs.bgBrightnessNight ?? 40}%)</label>
+                                                        <input type="range" min="10" max="100" value={sysPrefs.bgBrightnessNight ?? 40} onChange={e=>setSysPrefs({...sysPrefs, bgBrightnessNight: parseInt(e.target.value)})} className="w-full accent-indigo-500 cursor-pointer" />
+                                                    </div>
+                                                    <div className="col-span-2 text-[9px] text-slate-400 leading-tight">
+                                                        Kecerahan layar display akan otomatis berubah menggelap/menerang sesuai waktu aktual. (Siang: 06.00-17.59 | Malam: 18.00-05.59)
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            
+                                            <div className="pt-4 border-t border-slate-100 grid grid-cols-2 gap-3">
+                                                {[{k:'showClock',l:'Tampilkan Jam'}, {k:'showChannel',l:'ID Channel'}, {k:'showSimulator',l:'Tombol Simulasi'}, {k:'pushNotifications',l:'Notif OS Windows'}, {k:'showStandbyMessage',l:'Pesan Kondisi Aman'}].map(opt => (
+                                                    <label key={opt.k} className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-100">
+                                                        <input type="checkbox" checked={sysPrefs[opt.k]} onChange={()=>setSysPrefs({...sysPrefs, [opt.k]: !sysPrefs[opt.k]})} className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500" />
+                                                        <span className="text-xs font-bold text-slate-700">{opt.l}</span>
+                                                    </label>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Audio Customization */}
+                                    <div className="glass-panel p-8 rounded-3xl border shadow-sm">
+                                        <div className="flex items-center justify-between mb-6">
+                                            <div className="flex items-center gap-3"><div className="p-2 bg-amber-100 rounded-lg text-amber-600"><Icon name="music" className="w-6 h-6"/></div><h3 className="font-black text-xl text-slate-800">Manajemen Suara & Alarm</h3></div>
+                                            <button onClick={playBeep} className="bg-amber-100 text-amber-700 hover:bg-amber-200 px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2"><Icon name="play" className="w-4 h-4"/> Tes Volume</button>
+                                        </div>
+                                        
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-6">
+                                            <div>
+                                                <label className="text-xs font-bold text-slate-500 block mb-3">Volume Alarm Global</label>
+                                                <div className="flex items-center gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                                                    <Icon name="volume-x" className="w-5 h-5 text-slate-400" />
+                                                    <input type="range" min="0" max="1" step="0.05" value={sysPrefs.alarmVolume} onChange={e=>setSysPrefs({...sysPrefs, alarmVolume: parseFloat(e.target.value)})} className="flex-1 accent-amber-500 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer" />
+                                                    <Icon name="volume-2" className="w-5 h-5 text-amber-500" />
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <label className="text-xs font-bold text-slate-500 block mb-3">Durasi Beep Default (Detik)</label>
+                                                <input type="number" min="0.1" step="0.1" value={sysPrefs.alarmDuration} onChange={e=>setSysPrefs({...sysPrefs, alarmDuration: parseFloat(e.target.value)})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl font-bold font-mono text-center" />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 border-t border-slate-100 pt-6">
+                                            <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200">
+                                                <h4 className="font-bold text-slate-800 mb-1 flex items-center gap-2"><Icon name="copy" className="w-4 h-4 text-brand-500"/> Satu Audio Untuk Semua</h4>
+                                                <p className="text-xs text-slate-500 mb-4 leading-relaxed">Pilih 1 file (.mp3/.wav) untuk dipasang sebagai nada dering khusus di seluruh kamar sekaligus.</p>
+                                                <input type="file" accept="audio/*" onChange={(e) => {
+                                                    const f = e.target.files[0]; if(!f)return;
+                                                    const r = new FileReader(); r.onloadend = () => {
+                                                        setRooms(prev => prev.map(room => ({...room, customAudio: r.result})));
+                                                        alert("Berhasil memasang audio ke semua kamar.");
+                                                    }; r.readAsDataURL(f); e.target.value = null;
+                                                }} className="w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100" />
+                                            </div>
+                                            
+                                            <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200">
+                                                <h4 className="font-bold text-slate-800 mb-1 flex items-center gap-2"><Icon name="layers" className="w-4 h-4 text-emerald-500"/> Auto-Assign Audio (Batch)</h4>
+                                                <p className="text-xs text-slate-500 mb-4 leading-relaxed">Blok banyak file audio sekaligus. Sistem akan memasangkan ke channel sesuai <b>angka pada nama file</b> (misal: <code>kamar-5.mp3</code> masuk ke CH-5).</p>
+                                                <input type="file" multiple accept="audio/*" onChange={async (e) => {
+                                                    const files = Array.from(e.target.files); if(!files.length)return;
+                                                    const newRooms = [...rooms]; let count = 0;
+                                                    for(const f of files){
+                                                        const match = f.name.match(/\d+/);
+                                                        if(match) {
+                                                            const ch = parseInt(match[0], 10); const idx = newRooms.findIndex(r=>r.channel===ch);
+                                                            if(idx!==-1) {
+                                                                const base64 = await new Promise(res => { const r = new FileReader(); r.onloadend=()=>res(r.result); r.readAsDataURL(f); });
+                                                                newRooms[idx].customAudio = base64; count++;
+                                                            }
+                                                        }
+                                                    }
+                                                    setRooms(newRooms); alert(`Berhasil memasangkan file ke ${count} kamar.`); e.target.value = null;
+                                                }} className="w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" />
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                </div>
+                            )}
+
+                        </div>
+                    </main>
+
+                    {/* MODBUS SIMULATOR FAB (Floating Action Button) */}
+                    {sysPrefs.showSimulator && activeTab !== 'display' && (
+                        <div className="fixed bottom-8 right-8 z-50 flex flex-col items-end">
+                            {isSimulatorOpen && (
+                                <div className="bg-white/90 backdrop-blur-xl rounded-3xl shadow-2xl border border-slate-200 p-6 mb-4 w-96 animate-in slide-in-from-bottom-8 duration-300">
+                                    <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-3">
+                                        <h3 className="font-black text-slate-800 flex items-center gap-2"><Icon name="cpu" className="text-brand-500" /> Modbus Simulator</h3>
+                                        <span className="text-xs font-bold text-slate-400 bg-slate-100 px-2 py-1 rounded-md">{rooms.length} Coils</span>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-3 max-h-72 overflow-y-auto pr-2 custom-scrollbar">
+                                        {rooms.map(room => {
+                                            const isActive = room.status === 'calling';
+                                            return (
+                                                <button key={room.id} onClick={() => toggleRoomCall(room.id, isActive)} className={`p-3 rounded-2xl border-2 font-bold flex flex-col items-center transition-all ${isActive ? 'bg-red-500 text-white border-red-600 shadow-lg shadow-red-500/40' : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300'}`}>
+                                                    <span className="opacity-75 text-[9px] mb-1 font-mono tracking-widest uppercase">C-{room.modbusId}</span>
+                                                    <span className="text-xs truncate w-full text-center leading-tight">{room.name}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                            <button onClick={() => setIsSimulatorOpen(!isSimulatorOpen)} className={`p-5 rounded-2xl shadow-2xl text-white transition-all transform hover:-translate-y-2 border-4 border-white ${isSimulatorOpen ? 'bg-slate-800' : 'bg-brand-600 shadow-brand-500/50'}`}>
+                                <Icon name={isSimulatorOpen ? 'x' : 'cpu'} className="w-8 h-8" />
+                            </button>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
